@@ -8,13 +8,13 @@ class CharacterDB:
     hp: int
     defense: int
     attack: int
-
+   
     def __dict__(self):
         return {
             "name": self.name,
             "hp": self.hp,
             "defense": self.defense,
-            "attack": self.attack
+            "attack": self.attack,
         }
 
 

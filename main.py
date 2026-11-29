@@ -233,7 +233,7 @@ def monstre_attaque_equipe(monstre, equipe):
 	return evenements
 
 
-def lancer_vague(joueur, equipe, monstre):
+def lancer_vague(joueur, equipe, monstre, db):
 	while est_entite_en_vie(monstre) and est_equipe_en_vie(equipe):
 		# TODO: Affichage RICH
 		evenements = []
@@ -253,7 +253,28 @@ def lancer_vague(joueur, equipe, monstre):
 			if choix == 0:
 				message = infliger_degats(membre, monstre)
 			elif choix == 1:
-				message = "L'utilisation des objets n'est pas encore disponible."
+				items = list(db["items"].find({}, {"_id": 0}))
+				message = "Aucun objet dans la base de données."
+
+				if items:
+					index = Affichage.display_vue(
+						lambda i: Affichage.create_select_box(
+							titre="Choisir un objet",
+							items=[item["name"] for item in items],
+							index=i,
+							box_color="blue",
+							text_color="white",
+							hover_color="yellow"
+						),
+						max_index=len(items)
+					)
+
+					if index is not None:
+						objet = items[index]
+						for stat, valeur in objet.get("effect", {}).items():
+							if stat in ("hp", "attack", "defense"):
+								membre[stat] = max(0, membre.get(stat, 0) + valeur)
+						message = f"{membre['name']} utilise {objet['name']}."
 			else:
 				continue
 
@@ -331,7 +352,7 @@ def lancer_combat_a_mort(db, joueur, equipe):
 	joueur.actual_wave = 1
 	while est_equipe_en_vie(equipe):
 		monstre = selectionner_monstre_aleatoire(monstres)
-		victoire = lancer_vague(joueur, equipe, monstre)
+		victoire = lancer_vague(joueur, equipe, monstre, db)
 		if victoire:
 			joueur.actual_wave += 1
 	return joueur.actual_wave
