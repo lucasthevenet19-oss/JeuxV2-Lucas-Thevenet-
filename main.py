@@ -5,6 +5,7 @@ import enum
 import pymongo
 import os
 import random
+from types import SimpleNamespace
 
 from rich.console import Console
 from rich.panel import Panel
@@ -132,6 +133,10 @@ def create_perso_message(perso):
 	return f"{perso['name']} - ATK : {perso['attack']} - HP : {perso['hp']} - DEF : {perso['defense']}"
 
 
+def create_monstre_message(monstre):
+	return f"{monstre['name']} - ATK : {monstre['attack']} - HP : {monstre['hp']} - DEF : {monstre['defense']}"
+
+
 def create_persos_message(persos):
 	message = "Choisissez un perso parmi les suivants:"
 	return message
@@ -237,7 +242,11 @@ def lancer_vague(joueur, equipe, monstre):
 
 		for membre in membres_en_vie:
 			choix = Affichage.display_vue(
-				VueTourJoueur(equipe, membre, [monstre]),
+				VueTourJoueur(
+					[create_perso_message(membre)],
+					SimpleNamespace(name=membre["name"]),
+					[create_monstre_message(monstre)]
+				),
 				max_index=3
 			)
 
