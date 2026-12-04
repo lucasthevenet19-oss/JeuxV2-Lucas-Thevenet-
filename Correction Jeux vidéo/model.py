@@ -18,7 +18,7 @@ class CharacterDB:
     hp: int
     defense: int
     attack: int
-
+    
     def __dict__(self):
         return {
             "name": self.name,
@@ -28,40 +28,37 @@ class CharacterDB:
         }
 
     @classmethod
-    def from_dict(cls, db, data: Dict[str, Any]) -> "MonsterDB":
-        drop_item = data["drop_item"]
+    def from_dict(cls, data: Dict[str, Any]) -> "CharacterDB":
         return cls(
             name=data["name"],
             hp=data["hp"],
             defense=data["defense"],
-            attack=data["attack"],
-            dropable=[Item.get_from_name(db, drop_item)] if drop_item else []
+            attack=data["attack"]
         )
         
 
     @classmethod
-    def find_by_name(cls, db, name: str) -> Optional["MonsterDB"]:
+    def find_by_name(cls, db, name: str) -> Optional["CharacterDB"]:
         row = db.execute(
             """
-            SELECT name, hp, defense, attaque AS attack, drop_item
-            FROM monster
+            SELECT name, hp, defense, attaque AS attack
+            FROM game_character
             WHERE name = ?
             """,
             (name,)
         ).fetchone()
-        return cls.from_dict(db, row) if row else None
-    
+        return cls.from_dict(row) if row else None
 
     @classmethod
     def find_all(cls, db):
         rows = db.execute(
             """
-            SELECT name, hp, defense, attaque AS attack, drop_item
-            FROM monster
+            SELECT name, hp, defense, attaque AS attack
+            FROM game_character
             ORDER BY name
             """
         )
-        return [cls.from_dict(db, row) for row in rows]
+        return [cls.from_dict(row) for row in rows]
 
 
 @dataclass
@@ -82,24 +79,38 @@ class MonsterDB:
         }
 
     @classmethod
-    def from_dict(cls, db, data: Dict) -> "MonsterDB":
+    def from_dict(cls, db, data: Dict[str, Any]) -> "MonsterDB":
+        drop_item = data["drop_item"]
         return cls(
             name=data["name"],
             hp=data["hp"],
             defense=data["defense"],
             attack=data["attack"],
-            dropable=[Item.get_from_name(db, item_name)
-                      for item_name in data.get("dropable", [])]
+            dropable=[Item.get_from_name(db, drop_item)] if drop_item else []
         )
 
     @classmethod
     def find_all(cls, db) -> List["MonsterDB"]:
-        return [cls.from_dict(db, result) for result in db["monsters"].find()]
+        rows = db.execute(
+            """
+            SELECT name, hp, defense, attaque AS attack, drop_item
+            FROM monster
+            ORDER BY name
+            """
+        )
+        return [cls.from_dict(db, row) for row in rows]
 
     @classmethod
     def find_by_name(cls, db, name: str) -> Optional["MonsterDB"]:
-        result = db["monsters"].find_one({"name": name})
-        return cls.from_dict(db, result) if result else None
+        row = db.execute(
+            """
+            SELECT name, hp, defense, attaque AS attack, drop_item
+            FROM monster
+            WHERE name = ?
+            """,
+            (name,)
+        ).fetchone()
+        return cls.from_dict(db, row) if row else None
 
     def to_enemy(self, db, difficulty: "Difficulty") -> "Enemy":
         """Construit un ennemi de jeu avec les multiplicateurs du lap appliqués."""
@@ -236,7 +247,7 @@ class SaveDB:
             vague_actuelle=data.get("vague_actuelle", 1),
             equipe=[CharacterSaveDB.from_dict(db, char)
                     for char in data.get("equipe", [])],
-            monsters=[MonsterSaveDB.from_dict(mon)
+            monsters=[MonsterSaveDB.from_dict(db, mon)
                       for mon in data.get("monsters", [])],
             inventaire=[Item.get_from_name(db, item_name)
                         for item_name in data.get("inventaire", [])]
@@ -244,25 +255,64 @@ class SaveDB:
 
     @classmethod
     def find_all(cls, db) -> List["SaveDB"]:
-        return [cls.from_dict(db, result)
-                for result in db["saves"].find().sort("player_name", 1)]
+        rows = db.execute(
+            "SELECT payload FROM game_save_data ORDER BY player_name"
+        )
+        return [
+            cls.from_dict(db, json.loads(row["payload"]))
+            for row in rows
+        ]
 
     @classmethod
     def find_by_player(cls, db, player_name: str) -> Optional["SaveDB"]:
-        result = db["saves"].find_one({"player_name": player_name})
-        return cls.from_dict(db, result) if result else None
+        row = db.execute(
+            "SELECT payload FROM game_save_data WHERE player_name = ?",
+            (player_name,)
+        ).fetchone()
+        if row is None:
+            return None
+        return cls.from_dict(db, json.loads(row["payload"]))
 
     def save(self, db) -> None:
-        # Une seule sauvegarde par joueur : on écrase l'ancienne
-        db["saves"].replace_one(
-            {"player_name": self.player_name},
-            self.__dict__(),
-            upsert=True
+        db.execute(
+            """
+            INSERT INTO "save" ("player_name", "score")
+            VALUES (?, ?)
+            ON CONFLICT("player_name") DO UPDATE SET "score" = excluded."score"
+            """,
+            (self.player_name, self.score)
         )
+        db.execute(
+            """
+            INSERT INTO vague_save (player_name) VALUES (?)
+            ON CONFLICT(player_name) DO NOTHING
+            """,
+            (self.player_name,)
+        )
+        db.execute(
+            """
+            INSERT INTO game_save_data (player_name, payload)
+            VALUES (?, ?)
+            ON CONFLICT(player_name) DO UPDATE SET payload = excluded.payload
+            """,
+            (
+                self.player_name,
+                json.dumps(self.__dict__(), ensure_ascii=False)
+            )
+        )
+        db.commit()
 
     @classmethod
     def delete(cls, db, player_name: str) -> None:
-        db["saves"].delete_one({"player_name": player_name})
+        db.execute(
+            "DELETE FROM game_save_data WHERE player_name = ?",
+            (player_name,)
+        )
+        db.execute(
+            "DELETE FROM vague_save WHERE player_name = ?",
+            (player_name,)
+        )
+        db.commit()
 
 
 @dataclass

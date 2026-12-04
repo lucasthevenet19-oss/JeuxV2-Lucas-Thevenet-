@@ -105,6 +105,14 @@ CREATE TABLE IF NOT EXISTS "player_score" (
 	ON UPDATE NO ACTION ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS "game_save_data" (
+    "player_name" VARCHAR PRIMARY KEY,
+    "payload" TEXT NOT NULL,
+    FOREIGN KEY ("player_name") REFERENCES "save"("player_name")
+    ON UPDATE NO ACTION ON DELETE CASCADE
+);
+
+
 INSERT OR IGNORE INTO "rarete" ("name", "drop_rate") VALUES
 	('Commune', 50),
 	('Peu commune', 30),
