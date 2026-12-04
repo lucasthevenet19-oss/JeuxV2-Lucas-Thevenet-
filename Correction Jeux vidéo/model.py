@@ -35,13 +35,23 @@ class CharacterDB:
         )
 
     @classmethod
-    def find_by_name(cls, db, name: str) -> Optional["CharacterDB"]:
-        result = db["characters"].find_one({"name": name})
+    def find_by_name(cls, db, name: str):
+        result = db.execute(
+            """
+            SELECT name, hp, defense, attaque AS attack
+            FROM game_character
+            WHERE name = ?
+            """,
+            (name,)
+        ).fetchone()
         return cls.from_dict(result) if result else None
 
     @classmethod
-    def find_all(cls, db) -> List["CharacterDB"]:
-        return [cls.from_dict(result) for result in db["characters"].find()]
+    def find_all(cls, db):
+        results = db.execute(
+            "SELECT name, hp, defense, attaque AS attack FROM game_character"
+        )
+        return [cls.from_dict(row) for row in results]
 
 
 @dataclass

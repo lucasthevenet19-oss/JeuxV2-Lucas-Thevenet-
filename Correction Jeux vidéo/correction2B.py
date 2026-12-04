@@ -5,7 +5,8 @@ from rich.align import Align
 import copy
 import os
 from random import random
-from pymongo import MongoClient
+from pathlib import Path
+import sqlite3
 from random import choice
 from rich.layout import Layout
 LAYOUT = Layout()
@@ -127,26 +128,55 @@ def lancer_jeu():
 	score = combat_a_mort(equipe, monstres)
 	afficher_game_over(equipe, score)
 	enregistrer_resultat_combat(db, pseudo, score)
+	db.close()
 
 
 def enregistrer_resultat_combat(db, pseudo, score):
-	db["scores"].insert_one({
-		"player_name": pseudo,
-		"waves": score
-	})
+    db.execute(
+        'INSERT INTO "save" ("player_name", "score") VALUES (?, ?)',
+        (pseudo, score)
+    )
+    db.execute(
+        '''
+        INSERT INTO "player_score"
+            ("player_name", "score", "high_score", "date_partie", "total_games")
+        VALUES (?, ?, ?, DATE("now"), 1)
+        ''',
+        (pseudo, score, score)
+    )
+    db.commit()
 
 
 def recuperer_all_heroes(db):
-	return list(db["characters"].find())
+    return [
+        dict(row)
+        for row in db.execute(
+            'SELECT name, hp, attaque AS attack, defense FROM game_character'
+        )
+    ]
 
 
 def recuperer_all_monsters(db):
-	return list(db["monsters"].find())
+    return [
+        dict(row)
+        for row in db.execute(
+            'SELECT name, hp, attaque AS attack, defense FROM monster'
+        )
+    ]
 
 
 def connect_db():
-	client = MongoClient(os.getenv("MONGO_URL"))
-	return client["game_db"]
+    db_path = Path(__file__).with_name("db.db")
+    sql_path = Path(__file__).with_name("init.sql")
+
+    db = sqlite3.connect(db_path)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys = ON")
+
+    with sql_path.open(encoding="utf-8") as fichier:
+        db.executescript(fichier.read())
+
+    return db
 
 
 def est_entite_en_vie(entite):
@@ -446,10 +476,11 @@ def validate_username(pseudo, db):
 # 	retourner True
 
 def is_username_in_db(pseudo, db):
-	pseudos_in_db = [user["player_name"] for user in db["scores"].find()]
-	if pseudo in pseudos_in_db:
-		return True
-	return False
+	row = db.execute(
+		'SELECT 1 FROM "save" WHERE "player_name" = ? LIMIT 1',
+		(pseudo,)
+	).fetchone()
+	return row is not None
 
 
 banned_pseudos = ["admin", "root", "superuser"]
@@ -532,9 +563,6 @@ def est_choix_valide(choix, minimum, maximum):
 
 # Lancer le processus choisi
 
-choix = recuperer_choix_utilisateur(["Option 1", "Option 2", "Option 3"])
-print(f"Vous avez choisi l'option {choix}")
-
 
 def est_equipe_complete(equipe):
 	# une equipe est complete si elle contient 3 membres
@@ -588,3 +616,7 @@ def determiner_personnages_disponibles(liste_personnages_db, equipe):
 			personnages_disponibles.append(personnage)
 	# renvoyer la liste des personnages disponibles
 	return personnages_disponibles
+
+
+if __name__ == "__main__":
+    main()
